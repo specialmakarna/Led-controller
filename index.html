@@ -1,103 +1,160 @@
 <!DOCTYPE html>
 <html lang="sv">
 <head>
-	<meta name="apple-mobile-web-app-capable" content="yes">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">   
-	<meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>COB LED Controller</title>
-    <style>
-        body { font-family: sans-serif; text-align: center; padding: 20px; background: #FFEC00; }
-        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: inline-block; }
-        input[type=range] { width: 200px; margin: 10px; }
-        .status { margin-top: 10px; color: #666; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>COB LED Controller</title>
+<style>
+  body { font-family: sans-serif; text-align: center; padding: 20px; background: #f4f4f4; margin: 0; }
+  .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+          display: inline-block; max-width: 360px; width: 100%; box-sizing: border-box; margin-top: 20px; }
+  button { font-size: 16px; padding: 10px 20px; border: 0; border-radius: 6px; background: #ddd; }
+  button.on { background: #90ee90; }
+  .status { margin: 10px 0 0; color: #666; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 12px 0; text-align: left; }
+  .row label { width: 90px; flex: none; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row output { width: 34px; text-align: right; color: #666; font-variant-numeric: tabular-nums; }
+  select { font-size: 16px; padding: 6px; flex: 1; }
+</style>
 </head>
 <body>
 
 <div class="card">
-    <h2>COB LED Controller</h2>
-    <button onclick="connect()" id="btn">Anslut till LED</button>
-    <p id="status" class="status">Ej ansluten</p>
+  <h2>COB LED Controller</h2>
+  <button id="btn" onclick="connect()">Anslut till LED</button>
+  <p id="status" class="status">Ej ansluten</p>
+  <hr>
 
-    <hr>
-    R <input type="range" min="0" max="255" value="0" oninput="throttledSend(rChar, this.value)"><br>
-    G <input type="range" min="0" max="255" value="0" oninput="throttledSend(gChar, this.value)"><br>
-    B <input type="range" min="0" max="255" value="0" oninput="throttledSend(bChar, this.value)"><br>
-    Ljusstyrka <input type="range" min="0" max="255" value="128" oninput="throttledSend(brChar, this.value)"><br>
-	Hastighet <input type="range" min="1" max="100" value="50" oninput="throttledSend(speedChar, this.value)"><br>
+  <div class="row"><label for="r">R</label>
+    <input type="range" id="r" data-key="r" min="0" max="255" value="0"><output></output></div>
+  <div class="row"><label for="g">G</label>
+    <input type="range" id="g" data-key="g" min="0" max="255" value="0"><output></output></div>
+  <div class="row"><label for="b">B</label>
+    <input type="range" id="b" data-key="b" min="0" max="255" value="0"><output></output></div>
+  <div class="row"><label for="br">Ljusstyrka</label>
+    <input type="range" id="br" data-key="br" min="0" max="255" value="128"><output></output></div>
+  <div class="row"><label for="speed">Hastighet</label>
+    <input type="range" id="speed" data-key="speed" min="1" max="100" value="50"><output></output></div>
 
-    Läge:
-    <select onchange="send(modeChar, this.value)">
-        <option value="0">Solid</option>
-        <option value="1">Fade</option>
-        <option value="2">Rainbow</option>
-		<option value="3">Bounce (Chase)</option>
+  <div class="row"><label for="mode">Läge</label>
+    <select id="mode" data-key="mode">
+      <option value="0">Solid</option>
+      <option value="1">Fade</option>
+      <option value="2">Rainbow</option>
+      <option value="3">Bounce (chase)</option>
     </select>
+  </div>
 </div>
 
 <script>
-let rChar, gChar, bChar, brChar, modeChar;
-let lastSend = 0;
-
 const UUIDS = {
-    service: '12345678-1234-1234-1234-1234567890ab',
-    r: '12345678-1234-1234-1234-1234567890ac',
-    g: '12345678-1234-1234-1234-1234567890ad',
-    b: '12345678-1234-1234-1234-1234567890ae',
-    br: '12345678-1234-1234-1234-1234567890af',
-    mode: '12345678-1234-1234-1234-1234567890b0'
-	// Nytt UUID för hastighet
-const speedUUID = '12345678-1234-1234-1234-1234567890b1';
-let speedChar;
+  service: '12345678-1234-1234-1234-1234567890ab',
+  r:       '12345678-1234-1234-1234-1234567890ac',
+  g:       '12345678-1234-1234-1234-1234567890ad',
+  b:       '12345678-1234-1234-1234-1234567890ae',
+  br:      '12345678-1234-1234-1234-1234567890af',
+  mode:    '12345678-1234-1234-1234-1234567890b0',
+  speed:   '12345678-1234-1234-1234-1234567890b1'
 };
 
+// Ordning vid synkning efter anslutning (läge sist)
+const KEYS = ['br', 'speed', 'r', 'g', 'b', 'mode'];
+const MIN_GAP_MS = 30;          // minsta paus mellan två skrivningar
+
+const chars = {};               // key -> BluetoothRemoteGATTCharacteristic
+const pending = new Map();      // key -> senaste värdet som väntar på att skickas
+let flushing = false;
+
+const statusEl = document.getElementById('status');
+const btn = document.getElementById('btn');
+
+function setStatus(text, connected) {
+  statusEl.textContent = text;
+  btn.classList.toggle('on', !!connected);
+}
+
 async function connect() {
-    try {
-        device = await navigator.bluetooth.requestDevice({
-    // Istället för exakt namn, leta efter enheter som har din service
-    filters: [
-        { services: [UUIDS.service] } 
-    ]
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [UUIDS.service] }],
+      optionalServices: [UUIDS.service]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+
+    setStatus('Ansluter...');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(UUIDS.service);
+
+    for (const key of KEYS) {
+      chars[key] = await service.getCharacteristic(UUIDS[key]);
+    }
+
+    setStatus('Ansluten!', true);
+    syncAll();                  // låt lampan matcha reglagen direkt
+  } catch (error) {
+    console.error(error);
+    setStatus('Ej ansluten');
+    if (error.name !== 'NotFoundError') {   // NotFoundError = användaren avbröt valet
+      alert('Fel: ' + error.message);
+    }
+  }
+}
+
+function onDisconnected() {
+  for (const key of Object.keys(chars)) delete chars[key];
+  pending.clear();
+  setStatus('Frånkopplad - tryck för att ansluta igen');
+}
+
+// Lägger värdet i kön. Finns redan ett väntande värde för samma reglage ersätts det,
+// så det sista värdet alltid kommer fram och inga skrivningar överlappar.
+function queueSend(key, val) {
+  if (!chars[key]) return;
+  pending.set(key, parseInt(val, 10));
+  flush();
+}
+
+async function flush() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    while (pending.size) {
+      const [key, val] = pending.entries().next().value;
+      pending.delete(key);
+      const ch = chars[key];
+      if (!ch) continue;
+      try {
+        await write(ch, val);
+      } catch (e) {
+        console.log('Sändningsfel (' + key + '):', e);
+      }
+      await new Promise(res => setTimeout(res, MIN_GAP_MS));
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+function write(ch, val) {
+  const data = Uint8Array.of(val);
+  return ch.writeValueWithResponse ? ch.writeValueWithResponse(data) : ch.writeValue(data);
+}
+
+function syncAll() {
+  for (const key of KEYS) {
+    queueSend(key, document.getElementById(key).value);
+  }
+}
+
+// Koppla reglagen
+document.querySelectorAll('[data-key]').forEach(el => {
+  const out = el.parentElement.querySelector('output');
+  const update = () => { if (out) out.textContent = el.value; queueSend(el.dataset.key, el.value); };
+  el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', update);
+  if (out) out.textContent = el.value;
 });
-
-        document.getElementById('status').innerText = "Ansluter...";
-        const server = await device.gatt.connect();
-        const service = await server.getPrimaryService(UUIDS.service);
-
-        rChar = await service.getCharacteristic(UUIDS.r);
-        gChar = await service.getCharacteristic(UUIDS.g);
-        bChar = await service.getCharacteristic(UUIDS.b);
-        brChar = await service.getCharacteristic(UUIDS.br);
-        modeChar = await service.getCharacteristic(UUIDS.mode);
-		speedChar = await service.getCharacteristic(speedUUID);
-
-        document.getElementById('status').innerText = "Ansluten!";
-        document.getElementById('btn').style.background = "#14F4E4";
-    } catch (error) {
-        console.error(error);
-        alert("Fel: " + error.message);
-    }
-}
-
-function throttledSend(char, val) {
-    const now = Date.now();
-    if (now - lastSend > 50) { // Max ett skick per 50ms
-        send(char, val);
-        lastSend = now;
-    }
-}
-
-async function send(char, val) {
-    if (!char) return;
-    try {
-        // Vi använder writeValueWithoutResponse för snabbare respons och mindre krockar
-        await char.writeValueWithoutResponse(Uint8Array.of(parseInt(val)));
-    } catch (e) {
-        // Om WithoutResponse inte stöds, kör vi den vanliga
-        await char.writeValue(Uint8Array.of(parseInt(val))).catch(err => console.log(err));
-    }
-}
 </script>
 </body>
 </html>
